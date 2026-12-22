@@ -18,7 +18,7 @@
 |---|---:|---:|---:|---:|---|
 | `P0-Stable`（去残影基线 + TSG 硬件优先权） | `32.2 fps` | `1,461`（占主线程 40%） | `75.1` | `3.16 ms` | 零残影零闪屏 |
 | `P1-WS`（`P0` + `NVMTL_HAZARD=1` WindowServer） | `40.1 fps`（+25%） | `1,184` | `53.3` | `2.95 ms` | 零残影 |
-| **`P2-Async`（推荐终版：`NVMTL_WS_SET_SURF_ASYNC=1` + `HAZARD=0` + `IMAGE_GRACE=1`）** | **`54.5 fps`（+69%）** | **`0`（彻底清零）** | **`48.2`（-36%）** | **`2.87 ms`** | **零残影零闪屏** |
+| **`P2-Async`（推荐终版：`NVMTL_WS_SET_SURF_ASYNC=1` + `HAZARD=0`，禁用 `IMAGE_GRACE`）** | **`54.5 fps`（+69%）** | **`0`（彻底清零）** | **`48.2`（-36%）** | **`2.87 ms`** | **零残影零闪屏零泄漏** |
 | `P2-Combo`（`P2-Async` + `NVMTL_HAZARD=1`，**已淘汰**） | `49.6 fps` | `0` | `51.4` | `3.60 ms` | CPU 升至 93.7%（`nvmtlHzRestart` 拆 Pass） |
 | `P2-Fast`（`NVMTL_WS_FAST_RP=1` + `IMAGE_POOL=1`，**已淘汰**） | `37.4 fps` | `0`（`heap_zero` 阻塞 ~360） | `63.7` | `3.53 ms` | 出现轻微残影（已从补丁移除） |
 
@@ -86,7 +86,8 @@ sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r 
 
 ## 已知边界与永久禁用项
 
-- **永久禁用项（实测退化或异常）**：
+- **永久禁用项（实测退化、泄漏或异常）**：
+  - `NVMTL_IMAGE_GRACE=1` → **严重 8 GB 显存泄漏（上游 NullMoth v3.4.1 `nvmtl_vk.c` Bug）**：`nvmtl_vk_pre_open()` 为 pre-submit prologue 增加 `g_cmd_begun++`，但 `nvmtl_vk_submit_finish()` 退休 `pre->cb` 时未调用 `nvmtl_life_abandon()`，导致 `nvmtl_grace_seq_locked()` 里的 `pending` 永久递增、死图回收队列 `g_grace_head` 彻底卡死，实测 `WindowServer` 35 分钟漏光 `7,930 MB` VRAM，引发多窗口 `IOSurface` 导入失败变成全透明空壳或暗灰白板；禁用后显存稳定在 ~1 GB、0 泄漏
   - `NVMTL_IMAGE_LAYOUT_GENERAL=1` → 桌面闪屏与更严重卡顿
   - `NVMTL_HAZARD=1`（WindowServer）→ `nvmtlHzRestart` 拆出额外空 Pass，帧率反降且 CPU 升至 93%+
   - `NVMTL_IMAGE_POOL=1` → 扩池触发 `nvmtl_vk_heap_zero → vkWaitForFences`，直接在 `ws_main_thread` 上同步阻塞
