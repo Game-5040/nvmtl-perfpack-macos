@@ -73,6 +73,9 @@ sudo bash scripts/install-nvmtl-perf341.sh p2-async && sudo shutdown -r now
 # 退回纯 P0-Stable（关闭 SET_SURF_ASYNC，保留 TSG 与全部安全缓存）
 sudo bash scripts/install-nvmtl-perf341.sh tune-safe && sudo shutdown -r now
 
+# 单独为 S0ix 睡眠大显存唤醒放宽 WindowServer GPU 超时（5000ms → 30000ms，零重编，不动二进制与 EFI）
+sudo bash scripts/install-nvmtl-perf341.sh wake-timeout 30000 && sudo shutdown -r now
+
 # 一键完全还原至官方原版 NullMoth v3.4.1
 sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r now
 ```
@@ -93,6 +96,7 @@ sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r 
   - `NVMTL_IMAGE_POOL=1` → 扩池触发 `nvmtl_vk_heap_zero → vkWaitForFences`，直接在 `ws_main_thread` 上同步阻塞
   - `NVK_HUGEPAGE=1` → 特定场景下引起画面异常
 - **双 Liquid Glass 窗口上限**：在 macOS 26 台前调度中同时切换两个重度原生 Liquid Glass 窗口（如访达 ↔ Safari，即便 Safari 为空白页），`marks/flip` 会由 `12.3` 升至 `19.5`（+59%）直接吃满 100% GPU；若追求全场景满帧，可在「系统设置 → 辅助功能 → 显示」开启「降低透明度」。
+- **S0ix 大显存唤醒超时防护（`NVRM_FLUSH_TIMEOUT_MS=30000`）**：当显存占用 >2 GB 且开启 S0ix 睡眠（如 [`s0ix-sleep-macos`](https://github.com/Game-5040/s0ix-sleep-macos)）时，`NVRM` 唤醒恢复显存耗时可达 4–10 s，极易触发 `NVMTLDriver` 给 `WindowServer` 默认 5000 ms 的 `vkWaitForFences` 超时并报 `VK_ERROR_DEVICE_LOST (-4)` 崩回登录屏。反汇编实证 `/Library/GPUBundles/nvmtl/nvrm610.conf` 原生支持 `NVRM_FLUSH_TIMEOUT_MS=30000`（现已默认写入全部配置档，亦可运行 `wake-timeout 30000` 单独配置，重启生效）。
 - **预编译文件校验**：见 [`prebuilt/SHA256SUMS.txt`](prebuilt/SHA256SUMS.txt)。
 
 ---
