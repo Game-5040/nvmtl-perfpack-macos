@@ -81,6 +81,7 @@ sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r 
 ```
 
 ### 配套工具
+- **修复 macOS 26 静态应用图标消失（免重启）**：`sudo bash scripts/fix-nvmtl-icons.sh apply`（强制将 `NVMTL_FC_SPEC=0` 并清除被污染的 `.fc1.*.spv` / Mesa / IconServices / Dock 缓存）
 - **5 秒定量流畅度采样**：`sudo bash scripts/probe-hidpi.sh run verify`
 - **重装 NullMoth/1401 后一键恢复 HiDPI 参数**（补回 `nvfbhidpi=1 nvfbhdr=1 nvfbdsr=1` + 核验 16 GB BAR1 与内屏 Override）：`sudo bash scripts/restore-hidpi-bootargs.sh apply && sudo shutdown -r now`
 - **从官方 v3.4.1 源码自主复现编译**：`bash scripts/build.sh <nullmoth-v341目录> <Vulkan-Headers/include目录>`
@@ -90,6 +91,7 @@ sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r 
 ## 已知边界与永久禁用项
 
 - **永久禁用项（实测退化、泄漏或异常）**：
+  - **`NVMTL_FC_SPEC=1` → macOS 26 全部静态 App 图标渲染为全透明（实测证伪，必须锁定 `NVMTL_FC_SPEC=0`）**：Vulkan Specialization Constants 路径与 macOS 26 `RenderBox` 函数常量着色器不兼容，且与 `NVMTL_FC_SPEC=0` 共用同一 `.fc1.sha256-*.spv` 磁盘缓存文件名；只要清理过系统图标缓存，重渲染就会生成损坏的 `.fc1` 着色器并向 `com.apple.iconservices.store` 写入全零透明像素（`nzA=0, nzRGB=0`）。所有配置档现已锁定 `NVMTL_FC_SPEC=0`，已踩坑机台可直接免重启运行 `sudo bash scripts/fix-nvmtl-icons.sh apply` 恢复
   - `NVMTL_IMAGE_GRACE=1` → **严重 8 GB 显存泄漏（上游 NullMoth v3.4.1 `nvmtl_vk.c` Bug）**：`nvmtl_vk_pre_open()` 为 pre-submit prologue 增加 `g_cmd_begun++`，但 `nvmtl_vk_submit_finish()` 退休 `pre->cb` 时未调用 `nvmtl_life_abandon()`，导致 `nvmtl_grace_seq_locked()` 里的 `pending` 永久递增、死图回收队列 `g_grace_head` 彻底卡死，实测 `WindowServer` 35 分钟漏光 `7,930 MB` VRAM，引发多窗口 `IOSurface` 导入失败变成全透明空壳或暗灰白板；禁用后显存稳定在 ~1 GB、0 泄漏
   - `NVMTL_IMAGE_LAYOUT_GENERAL=1` → 桌面闪屏与更严重卡顿
   - `NVMTL_HAZARD=1`（WindowServer）→ `nvmtlHzRestart` 拆出额外空 Pass，帧率反降且 CPU 升至 93%+
