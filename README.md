@@ -4,7 +4,7 @@
 面向 macOS 26 Tahoe（26.7.3 / `25G342`）+ Blackwell（RTX 5070 Laptop 12 GB 等）HiDPI 与台前调度（Stage Manager）动画流畅度深度优化。
 
 > **致谢与来源**：
-> - 上游驱动：[nullmoth/nvidia-macos-driver](https://github.com/nullmoth/nvidia-macos-driver) v3.4.1（PolyForm Noncommercial 1.0.0）
+> - 上游驱动：[nullmoth/nvidia-macos-driver](https://github.com/nullmoth/nvidia-macos-driver) v3.4.1（PolyForm Noncommercial 1.0.0）+ 已合入上游修复 **[PR #757](https://github.com/nullmoth/nvidia-macos-driver/pull/757)**（macOS 26 RenderBox 玻璃图标重叠/残影修复）与 **[PR #756](https://github.com/nullmoth/nvidia-macos-driver/pull/756)**（Spotlight 图标 mipmap 修复）
 > - 优化灵感参考：[Xelon233/NullMoth-PerfPack](https://github.com/Xelon233/NullMoth-PerfPack)（本项目逐行审计并剔除了其中 4 处可引发跨窗口残影的高危并发/缓存补丁，并新增硬件 TSG 优先权与 `QuartzCore` 128-Pass 异步绕过）
 > - 完整机型排障档案：[Game-5040/hackintosh-hp-8f06-macos26](https://github.com/Game-5040/hackintosh-hp-8f06-macos26)
 
@@ -39,12 +39,16 @@
 - **按需零开销 600-Pass 硬件 GPU 剖析探针（`NVMTL_WS_PASSTIME=1`，日常默认关闭）**：
   - 配合 `scripts/capture-passtime.sh`，通过 `VkQueryPool` + `VK_KHR_pipeline_executable_properties` 采样每 Pass 硬件耗时与 NAK 寄存器统计。
 
-### 2. 经审计保留的零竞态优化（源自 `NullMoth-PerfPack` 思路）
+### 2. 已合入的上游图标修复（`patches/upstream-pr757-icon-overlap.patch` + `patches/upstream-pr756-tiled-copy-mips.patch`）
+- **[PR #757](https://github.com/nullmoth/nvidia-macos-driver/pull/757)（根治 macOS 26 默认玻璃图标重叠/串图残影）**：`memoryBarrierWithScope:(MTLBarrierScopeRenderTargets)`、`textureBarrier` 及涉及当前附件的 `memoryBarrierWithResources:` 改为调用 `nvmtlHzRestart:NO` 结束并重载渲染通道（不受 `NVMTL_HAZARD=0` 影响），彻底解决 RenderBox 采样复用附件导致上一应用图标叠入下一应用的问题；上游 `test_target_barrier.py` 9/9 + control 全过。
+- **[PR #756](https://github.com/nullmoth/nvidia-macos-driver/pull/756)（修复 Spotlight 图标丢失）**：`newTiledTextureWithDescriptor:` 在拷贝回退路径为 `RGBA16Float` / 10-bit 纹理生成完整 mipmap 层级；上游 `test_tiled_copy_mips.py` 6/6 + control 全过。
+
+### 3. 经审计保留的零竞态优化（源自 `NullMoth-PerfPack` 思路）
 - `NVMTL_IC_SLOTS` `128 → 512`（分批 64 槽过期 + 250 ms 节流，沿用官方 cookie 校验路径，减少 95%+ `IOSurface` 重复导入）
 - 32 槽只读 `buffer_alias` 格式能力静态缓存
 - `nvmtl.execution` 线程 `USER_INTERACTIVE` QoS + `kqueue`/`pthread_cond` 事件唤醒替代 `usleep` 轮询
 
-### 3. 逐行审计并彻底回退的 4 处高危残影/竞态补丁
+### 4. 逐行审计并彻底回退的 4 处高危残影/竞态补丁
 实机排查跨窗口桌面残影与冷开机锁屏双光标后，以下 4 处补丁已**全部回退至 NullMoth v3.4.1 原版安全实现**：
 1. `NVMTLEventSync.m` `nvmtlSubmitAhead` 拆锁提前 `nvmtlMarkScheduled`（尚未 `sync_in`/`vkQueueSubmit` 即放行合成）
 2. `nvmtl_vk.c` `nvmtl_bl_slot` 16 槽 TLS 缓存（`g_bl_epoch` 锁外递增导致并发 ABA，复用 `VkImageView*` 时贴错其他窗口纹理）
@@ -81,6 +85,7 @@ sudo bash scripts/install-nvmtl-perf341.sh rollback --stock && sudo shutdown -r 
 ```
 
 ### 配套工具
+- **就地原子更新至含 PR #757/#756 图标重叠修复版（免重启刷新玻璃图标）**：`sudo bash scripts/deploy-icon-overlap-fix.sh install`（自动备份原二进制、原子替换 inode、清理 `com.apple.iconservices.store` 并重启图标服务，支持 `rollback`）
 - **修复 macOS 26 静态应用图标消失（免重启）**：`sudo bash scripts/fix-nvmtl-icons.sh apply`（强制将 `NVMTL_FC_SPEC=0` 并清除被污染的 `.fc1.*.spv` / Mesa / IconServices / Dock 缓存）
 - **5 秒定量流畅度采样**：`sudo bash scripts/probe-hidpi.sh run verify`
 - **重装 NullMoth/1401 后一键恢复 HiDPI 参数**（补回 `nvfbhidpi=1 nvfbhdr=1 nvfbdsr=1` + 核验 16 GB BAR1 与内屏 Override）：`sudo bash scripts/restore-hidpi-bootargs.sh apply && sudo shutdown -r now`

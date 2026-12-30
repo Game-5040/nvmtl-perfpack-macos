@@ -7,6 +7,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "${HERE}/.." && pwd)"
 PATCH="${ROOT}/patches/nvmtl-v341-perfpack.patch"
+PATCH_757="${ROOT}/patches/upstream-pr757-icon-overlap.patch"
+PATCH_756="${ROOT}/patches/upstream-pr756-tiled-copy-mips.patch"
 
 SRC_DIR="${1:-}"
 VK_INC="${2:-}"
@@ -25,9 +27,11 @@ fi
 WORK="$(mktemp -d /tmp/nvmtl-perfpack-build.XXXXXX)"
 trap 'rm -rf "${WORK}"' EXIT
 
-echo "==> 1/4 复制干净源码并应用补丁"
+echo "==> 1/4 复制干净源码并应用补丁（PerfPack + 上游 PR #757 / #756）"
 cp -R "${SRC_DIR}/plugin" "${WORK}/plugin"
 patch -d "${WORK}" -p1 < "${PATCH}"
+[ -f "${PATCH_757}" ] && patch -d "${WORK}" -p1 < "${PATCH_757}"
+[ -f "${PATCH_756}" ] && patch -d "${WORK}" -p1 < "${PATCH_756}"
 
 echo "==> 2/4 编译 x86_64 release NVMTLDriver (minos=15.0)"
 mkdir -p "$(dirname "${OUT}")"
@@ -44,7 +48,7 @@ mkdir -p "$(dirname "${OUT}")"
 echo "==> 3/4 ad-hoc 签名与自检"
 codesign --force --sign - "${OUT}"
 otool -l "${OUT}" | awk '/minos/{print "  minos:", $2}'
-strings "${OUT}" | grep -E '^NVMTL_(FLAVOR|WS_SET_SURF_ASYNC|WS_PASSTIME)' | sort -u | sed 's/^/  /'
+strings "${OUT}" | grep -E '^(NVMTL_(FLAVOR|WS_SET_SURF_ASYNC|WS_PASSTIME)|NVRM_TSG_WS_PRIO|nvmtlBarrierOnTargets:)|mip levels of the' | sort -u | sed 's/^/  /'
 
 echo "==> 4/4 完成"
 shasum -a 256 "${OUT}"
